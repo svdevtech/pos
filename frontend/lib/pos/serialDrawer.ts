@@ -56,7 +56,17 @@ const STORAGE_KEY = 'pos.drawerPort';
  * lands inside that window and is lost — which is exactly the "press the test button twice, the
  * second one opens the drawer" that บ้านบุญเรืองเหนือ saw: the first press only woke the adapter.
  */
-const OPEN_SETTLE_MS = 300;
+const OPEN_SETTLE_MS = 400;
+/**
+ * Gap between the waking pulse and the one that counts.
+ *
+ * 300 ms of quiet after opening was still not enough at บ้านบุญเรืองเหนือ: the first kick went
+ * missing and the drawer only opened when the cashier pressed twice, which is also why a sale —
+ * one kick and no second press — never opened it at all. So every pulse now fires twice: the
+ * first wakes the box, the second opens the drawer. Kicking a drawer that is already open does
+ * nothing, so a box that heard the first one loses nothing by hearing it again.
+ */
+const WAKE_GAP_MS = 250;
 /** Time to leave the port open after the last signal, so the box finishes its own pulse. */
 const CLOSE_HOLD_MS = 120;
 /** ESC p 0 25 250 — pin 2, then pin 5, the two the drawer can be wired to. */
@@ -208,7 +218,10 @@ export async function pulsePort(port: SerialPortLike, opts: PulseOptions = {}): 
   });
   try {
     await sleep(OPEN_SETTLE_MS);
-    await fire(port, opts.trigger ?? 'auto');
+    const trigger = opts.trigger ?? 'auto';
+    await fire(port, trigger);
+    await sleep(WAKE_GAP_MS);
+    await fire(port, trigger);
     await sleep(CLOSE_HOLD_MS);
   } finally {
     await port.close().catch(() => undefined);

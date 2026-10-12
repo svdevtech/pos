@@ -307,7 +307,7 @@ export default function PosPage() {
       }
       return sale;
     },
-    onSuccess: (sale, { print }) => {
+    onSuccess: async (sale, { print }) => {
       setTenderOpen(false);
       setLastSale(sale);
       qc.setQueryData(posKeys.sale(sale.id), sale);
@@ -318,8 +318,12 @@ export default function PosPage() {
       toast.success(t('saleCompleted', { docNo: sale.doc_no }));
       // a drawer on the printer opens by itself with the receipt; a kicker box has to be told, and
       // only for a bill that took cash — a transfer or a credit sale never touches the till
+      // ...and it has to finish before the receipt goes to the printer: window.print() blocks the
+      // page, and a pulse caught mid-way never reaches the box. A stuck port must not hold the
+      // receipt hostage either, so the wait gives up after a few seconds.
       if (drawerKickMode(settings.data) === 'serial' && (sale.payments ?? []).some((p) => p.method === 'cash')) {
-        void pulseDrawer(serialDrawerOptions(settings.data)).catch(() => toast.error(t('drawerSerialFailed')));
+        const pulse = pulseDrawer(serialDrawerOptions(settings.data)).catch(() => toast.error(t('drawerSerialFailed')));
+        await Promise.race([pulse, new Promise<void>((r) => setTimeout(r, 4000))]);
       }
       // the receipt window only opens when this bill should be printed; otherwise the cashier
       // goes straight to the next customer and can still use "พิมพ์ซ้ำ" for the last bill

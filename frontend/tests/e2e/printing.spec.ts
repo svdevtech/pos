@@ -253,8 +253,12 @@ test('a drawer on a serial kicker box is pulsed instead of printed at', async ({
   // nothing is sent in the first moments after opening: a suspended USB-serial adapter drops it
   expect(openToFirstSendMs).toBeGreaterThanOrEqual(250);
   expect(ops.at(-1)).toMatchObject({ op: 'close' });
-  // "auto" means an unknown box gets all three triggers: ESC/POS bytes, then DTR, then RTS
+  // "auto" means an unknown box gets all three triggers: ESC/POS bytes, then DTR, then RTS —
+  // and the whole sequence runs twice, because a box that has been idle swallows the first one
+  // (บ้านบุญเรืองเหนือ had to press the button twice, and a sale never opened the drawer at all)
   expect(ops.filter((o) => o.op === 'write').map((o) => o.value)).toEqual([
+    [0x1b, 0x70, 0x00, 0x19, 0xfa],
+    [0x1b, 0x70, 0x01, 0x19, 0xfa],
     [0x1b, 0x70, 0x00, 0x19, 0xfa],
     [0x1b, 0x70, 0x01, 0x19, 0xfa],
   ]);
