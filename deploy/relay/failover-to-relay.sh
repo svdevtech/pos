@@ -12,6 +12,22 @@ RCOMPOSE="docker compose -f /data/pos/src/deploy/relay/docker-compose.relay.yml 
 LCOMPOSE="docker compose -f $BASE/src/deploy/docker-compose.yml --env-file $BASE/.env"
 STAMP=$(date +%Y%m%d-%H%M%S)
 
+# If any step fails the shops must not be left without a till: put tee-dev back in service
+# and leave the public name where it was. Nothing has been written on the relay at that point.
+ROLLED=0
+rollback() {
+  [ "$ROLLED" = 1 ] && return 0
+  ROLLED=1
+  echo "!! a step failed — rolling back so tee-dev serves again"
+  $LCOMPOSE up -d >/dev/null 2>&1 || true
+  $REL "bash /data/pos/src/deploy/relay/pos-switch.sh tee-dev" >/dev/null 2>&1 || true
+  $REL "$RCOMPOSE stop web api" >/dev/null 2>&1 || true
+  sleep 5
+  curl -fsS -o /dev/null -w "tee-dev is serving again: HTTP %{http_code}\n" https://t-pos.tdev2022.com/login || \
+    echo "!! tee-dev is NOT answering — start it by hand: $LCOMPOSE up -d"
+}
+trap rollback ERR
+
 echo "== 0. checks"
 $REL "test -f /data/pos/.env && test -f /data/pos/src/deploy/relay/docker-compose.relay.yml" \
   || { echo "!! relay not prepared — see docs/FAILOVER_RELAY.md"; exit 1; }
@@ -48,6 +64,7 @@ echo "== 8. verify the real address"
 sleep 3
 curl -fsS -o /dev/null -w "https://t-pos.tdev2022.com → HTTP %{http_code}\n" https://t-pos.tdev2022.com/login || echo "!! public check failed"
 echo
+trap - ERR
 echo "== done. The relay is now the live system."
 echo "   tee-dev's POS containers are stopped and MUST stay stopped until failback."
 echo "   Shops: no change, same address. Failback: deploy/relay/failback-to-tee-dev.sh"
